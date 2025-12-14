@@ -1,0 +1,2 @@
+ALTER TABLE session_devices ADD COLUMN latitude DOUBLE PRECISION NULL;
+ALTER TABLE session_devices ADD COLUMN longitude DOUBLE PRECISION NULL;
