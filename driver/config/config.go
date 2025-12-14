@@ -102,6 +102,10 @@ const (
 	ViperKeySessionWhoAmICaching                             = "feature_flags.cacheable_sessions"
 	ViperKeyFeatureFlagFasterSessionExtend                   = "feature_flags.faster_session_extend"
 	ViperKeySessionWhoAmICachingMaxAge                       = "feature_flags.cacheable_sessions_max_age"
+	ViperKeySessionImpossibleTravelEnabled                   = "session.impossible_travel.enabled"
+	ViperKeySessionImpossibleTravelMaxSpeedKmh               = "session.impossible_travel.max_speed_kmh"
+	ViperKeySessionImpossibleTravelMinDistanceKm             = "session.impossible_travel.min_distance_km"
+	ViperKeySessionImpossibleTravelMinTimeDiff               = "session.impossible_travel.min_time_diff"
 	ViperKeyUseContinueWithTransitions                       = "feature_flags.use_continue_with_transitions"
 	ViperKeyChooseRecoveryAddress                            = "feature_flags.choose_recovery_address"
 	ViperKeyUseLegacyShowVerificationUI                      = "feature_flags.legacy_continue_with_verification_ui"
@@ -1000,6 +1004,33 @@ func (p *Config) SelfServiceFlowRecoveryUI(ctx context.Context) *url.URL {
 // SessionLifespan returns time.Hour*24 when the value is not set.
 func (p *Config) SessionLifespan(ctx context.Context) time.Duration {
 	return p.GetProvider(ctx).DurationF(ViperKeySessionLifespan, time.Hour*24)
+}
+
+// SessionImpossibleTravelEnabled toggles non-blocking impossible travel
+// detection during session activation.
+func (p *Config) SessionImpossibleTravelEnabled(ctx context.Context) bool {
+	return p.GetProvider(ctx).Bool(ViperKeySessionImpossibleTravelEnabled)
+}
+
+// SessionImpossibleTravelMaxSpeedKmh returns the maximum effective travel
+// speed (in km/h) between two subsequent authentications that is considered
+// legitimate. Defaults to 0 which disables the speed-based flag.
+func (p *Config) SessionImpossibleTravelMaxSpeedKmh(ctx context.Context) float64 {
+	return p.GetProvider(ctx).Float64(ViperKeySessionImpossibleTravelMaxSpeedKmh)
+}
+
+// SessionImpossibleTravelMinDistanceKm returns the minimum distance (in km)
+// that must be covered between two authentications before impossible travel is
+// evaluated.
+func (p *Config) SessionImpossibleTravelMinDistanceKm(ctx context.Context) float64 {
+	return p.GetProvider(ctx).Float64(ViperKeySessionImpossibleTravelMinDistanceKm)
+}
+
+// SessionImpossibleTravelMinTimeDiff returns the minimum time difference
+// between two authentications before impossible travel is evaluated. The
+// configuration value is interpreted as a duration string.
+func (p *Config) SessionImpossibleTravelMinTimeDiff(ctx context.Context) time.Duration {
+	return p.GetProvider(ctx).DurationF(ViperKeySessionImpossibleTravelMinTimeDiff, 0)
 }
 
 func (p *Config) SessionPersistentCookie(ctx context.Context) bool {
