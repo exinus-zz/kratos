@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -54,6 +55,20 @@ type Device struct {
 
 	// Geo Location corresponding to the IP Address
 	Location *string `json:"location" faker:"ptr_geo_location" db:"location"`
+
+	// Latitude of the client according to the reverse proxy / CDN.
+	//
+	// NOTE: This value is derived from headers such as Cf-Iplatitude. It should be
+	// treated as an approximation only and must not be used as the sole signal for
+	// security decisions.
+	Latitude *float64 `json:"latitude,omitempty" faker:"-" db:"latitude"`
+
+	// Longitude of the client according to the reverse proxy / CDN.
+	//
+	// NOTE: This value is derived from headers such as Cf-Iplongitude. It should be
+	// treated as an approximation only and must not be used as the sole signal for
+	// security decisions.
+	Longitude *float64 `json:"longitude,omitempty" faker:"-" db:"longitude"`
 
 	// Time of capture
 	CreatedAt time.Time `json:"-" faker:"-" db:"created_at"`
@@ -271,7 +286,55 @@ func (s *Session) SetSessionDeviceInformation(r *http.Request) {
 	}
 	device.Location = pointerx.Ptr(strings.Join(clientGeoLocation, ", "))
 
+	// Cloudflare exposes approximate geo-coordinates via Cf-Iplatitude / Cf-Iplongitude
+	// headers when the corresponding features are enabled. We store these as optional
+	// floats on the device record. They are later used for impossible-travel detection.
+	if latStr := r.Header.Get("Cf-Iplatitude"); latStr != "" {
+		if lat, err := strconv.ParseFloat(latStr, 64); err == nil {
+			device.Latitude = pointerx.Ptr(lat)
+		}
+	}
+	if lonStr := r.Header.Get("Cf-Iplongitude"); lonStr != "" {
+		if lon, err := strconv.ParseFloat(lonStr, 64); err == nil {
+			device.Longitude = pointerx.Ptr(lon)
+		}
+	}
+
 	s.Devices = append(s.Devices, device)
+}
+
+// CheckImpossibleTravel evaluates the impossible-travel heuristics for the
+// session using the configured thresholds. The provided cfgProvider will only
+// be invoked when the last two devices have geo-coordinates so that
+// configuration is built lazily. It returns a non-nil result only if detection
+// is enabled and the evaluation flagged suspicious travel.
+func (s *Session) CheckImpossibleTravel(cfgProvider func() ImpossibleTravelConfig) *ImpossibleTravelResult {
+	if len(s.Devices) < 2 {
+		return nil
+	}
+
+	// Get the last two devices (e.g. laptop and smartphone)
+	prev := s.Devices[len(s.Devices)-2]
+	curr := s.Devices[len(s.Devices)-1]
+
+	if prev.Latitude == nil || prev.Longitude == nil || curr.Latitude == nil || curr.Longitude == nil {
+		return nil
+	}
+
+	cfg := cfgProvider()
+	if !cfg.Enabled {
+		return nil
+	}
+
+	// Use the authentication timestamps as the temporal reference for the
+	// movement between the two devices.
+	timeDiffSeconds := s.AuthenticatedAt.Sub(s.IssuedAt).Seconds()
+	res := evaluateImpossibleTravel(cfg, *prev.Latitude, *prev.Longitude, *curr.Latitude, *curr.Longitude, timeDiffSeconds)
+	if !res.Flagged {
+		return nil
+	}
+
+	return &res
 }
 
 func (s Session) Declassified() *Session {

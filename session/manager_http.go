@@ -481,6 +481,26 @@ func (s *ManagerHTTP) ActivateSession(r *http.Request, session *Session, i *iden
 	session.SetSessionDeviceInformation(r.WithContext(ctx))
 	session.SetAuthenticatorAssuranceLevel()
 
+	// Evaluate impossible-travel heuristics based on the previous and current
+	// device geo-coordinates. At this stage we only "flag" suspicious sessions
+	// and emit telemetry; we intentionally do not block or challenge the login
+	// flow to avoid false positives. Future work may introduce stronger actions.
+	// Imppossible travel check could be incorporated into chain of responsibility pattern with next security-oriented checks later.
+	if res := session.CheckImpossibleTravel(func() ImpossibleTravelConfig {
+		return ImpossibleTravelConfig{
+			Enabled:            s.r.Config().SessionImpossibleTravelEnabled(ctx),
+			MaxSpeedKmh:        s.r.Config().SessionImpossibleTravelMaxSpeedKmh(ctx),
+			MinDistanceKm:      s.r.Config().SessionImpossibleTravelMinDistanceKm(ctx),
+			MinTimeDiffSeconds: s.r.Config().SessionImpossibleTravelMinTimeDiff(ctx).Seconds(),
+		}
+	}); res != nil {
+		span.SetAttributes(
+			attribute.Bool("session.impossible_travel.flagged", true),
+			attribute.Float64("session.impossible_travel.distance_km", res.DistanceKm),
+			attribute.Float64("session.impossible_travel.speed_kmh", res.SpeedKmh),
+		)
+	}
+
 	span.SetAttributes(
 		attribute.String("identity.available_aal", session.Identity.InternalAvailableAAL.String),
 	)
